@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alarm Clock</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0f0f1a; font-family: 'Segoe UI', sans-serif; color: #fff; }
+    .container { text-align: center; width: 360px; }
+    .clock { font-size: 72px; font-weight: 200; letter-spacing: 4px; color: #e0e0ff; margin-bottom: 8px; }
+    .date { font-size: 14px; color: #888; margin-bottom: 48px; letter-spacing: 1px; }
+    .card { background: #1a1a2e; border-radius: 20px; padding: 32px; border: 1px solid #2a2a4a; }
+    .card h2 { font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 2px; color: #666; margin-bottom: 24px; }
+    .time-input { width: 100%; padding: 16px; font-size: 36px; text-align: center; background: #0f0f1a; border: 1px solid #2a2a4a; border-radius: 12px; color: #e0e0ff; letter-spacing: 4px; margin-bottom: 24px; outline: none; transition: border-color 0.2s; }
+    .time-input:focus { border-color: #5c5cff; }
+    .btn { width: 100%; padding: 14px; border: none; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; transition: all 0.2s; letter-spacing: 1px; }
+    .btn-set { background: #5c5cff; color: #fff; margin-bottom: 12px; }
+    .btn-set:hover { background: #4a4aee; transform: translateY(-1px); }
+    .status { margin-top: 20px; font-size: 13px; color: #666; min-height: 20px; }
+    .status.active { color: #5cffb0; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .alarm-list { margin-top: 24px; text-align: left; }
+    .alarm-item { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: #0f0f1a; border-radius: 10px; margin-top: 8px; border: 1px solid #2a2a4a; }
+    .alarm-item span { font-size: 20px; letter-spacing: 2px; color: #c0c0ff; }
+    .alarm-item button { background: none; border: none; color: #555; cursor: pointer; font-size: 18px; transition: color 0.2s; }
+    .alarm-item button:hover { color: #ff5c5c; }
+    .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; flex-direction: column; gap: 24px; }
+    .overlay.show { display: flex; }
+    .overlay-time { font-size: 80px; font-weight: 200; color: #ffcc5c; animation: pulse 0.8s ease-in-out infinite; }
+    .overlay-label { font-size: 18px; color: #aaa; }
+    .btn-stop { padding: 16px 48px; background: #ff5c5c; color: #fff; border: none; border-radius: 50px; font-size: 16px; font-weight: 700; cursor: pointer; transition: background 0.2s; }
+    .btn-stop:hover { background: #ee4444; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="clock" id="clock">00:00:00</div>
+  <div class="date" id="date"></div>
+  <div class="card">
+    <h2>Set Alarm</h2>
+    <input type="time" class="time-input" id="alarmInput" />
+    <button class="btn btn-set" id="btnSet">Set Alarm</button>
+    <div class="alarm-list" id="alarmList"></div>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+<div class="overlay" id="overlay">
+  <div class="overlay-label">⏰ Alarm!</div>
+  <div class="overlay-time" id="overlayTime"></div>
+  <button class="btn-stop" id="btnStop">Stop</button>
+</div>
+<script>
+  const clockEl = document.getElementById('clock');
+  const dateEl = document.getElementById('date');
+  const alarmInput = document.getElementById('alarmInput');
+  const btnSet = document.getElementById('btnSet');
+  const statusEl = document.getElementById('status');
+  const alarmListEl = document.getElementById('alarmList');
+  const overlay = document.getElementById('overlay');
+  const overlayTime = document.getElementById('overlayTime');
+  const btnStop = document.getElementById('btnStop');
+
+  let alarms = [], ringing = false, audioCtx = null;
+  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const pad = n => String(n).padStart(2, '0');
+
+  function updateClock() {
+    const now = new Date();
+    const h = pad(now.getHours()), m = pad(now.getMinutes()), s = pad(now.getSeconds());
+    clockEl.textContent = `${h}:${m}:${s}`;
+    dateEl.textContent = `${DAYS[now.getDay()]}, ${MONTHS[now.getMonth()]} ${now.getDate()}`;
+    alarms.forEach(alarm => {
+      if (!alarm.triggered && alarm.time === `${h}:${m}` && s === '00') {
+        alarm.triggered = true;
+        triggerAlarm(alarm.time);
+      }
+    });
+  }
+
+  function startBeep() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.3;
+    gain.connect(audioCtx.destination);
+    function beepCycle() {
+      if (!ringing) return;
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sine'; osc.frequency.value = 880;
+      osc.connect(gain); osc.start();
+      setTimeout(() => osc.stop(), 300);
+      setTimeout(() => { if (ringing) beepCycle(); }, 700);
+    }
+    beepCycle();
+  }
+
+  function triggerAlarm(time) {
+    ringing = true;
+    overlayTime.textContent = time;
+    overlay.classList.add('show');
+    startBeep();
+  }
+
+  function stopAlarm() {
+    ringing = false;
+    overlay.classList.remove('show');
+    if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    alarms = alarms.filter(a => !a.triggered);
+    renderAlarms(); updateStatus();
+  }
+
+  function renderAlarms() {
+    alarmListEl.innerHTML = '';
+    alarms.forEach((alarm, i) => {
+      const item = document.createElement('div');
+      item.className = 'alarm-item';
+      item.innerHTML = `<span>${alarm.time}</span><button onclick="removeAlarm(${i})">✕</button>`;
+      alarmListEl.appendChild(item);
+    });
+  }
+
+  function updateStatus() {
+    if (alarms.length === 0) { statusEl.textContent = ''; statusEl.className = 'status'; }
+    else { statusEl.textContent = `${alarms.length} alarm${alarms.length > 1 ? 's' : ''} set`; statusEl.className = 'status active'; }
+  }
+
+  function removeAlarm(i) { alarms.splice(i, 1); renderAlarms(); updateStatus(); }
+
+  btnSet.addEventListener('click', () => {
+    const val = alarmInput.value;
+    if (!val) { statusEl.textContent = 'Please pick a time.'; return; }
+    if (alarms.find(a => a.time === val)) { statusEl.textContent = 'Already set!'; return; }
+    alarms.push({ time: val, triggered: false });
+    renderAlarms(); updateStatus();
+    alarmInput.value = '';
+  });
+
+  btnStop.addEventListener('click', stopAlarm);
+  setInterval(updateClock, 1000);
+  updateClock();
+</script>
+</body>
+</html>
